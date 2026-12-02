@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Lock, MessageSquareOff, Sparkles, Upload, UserPlus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client.js';
@@ -9,6 +9,8 @@ import { useWindowFocus } from '../../hooks/useWindowFocus.js';
 import { wallpaperStyle } from '../../utils/appearance.js';
 import { canSend, chatTitle, isGroup, typingText } from '../../utils/conversation.js';
 import { canEdit, isActionable } from '../../utils/messages.js';
+import { ALL, canMentionAll } from '../../utils/mentions.js';
+import { MentionNames } from './RichText.jsx';
 import { LocationDialog } from '../location/LocationDialog.jsx';
 import { MediaViewer } from '../media/MediaViewer.jsx';
 import { SendMediaDialog } from '../media/SendMediaDialog.jsx';
@@ -119,6 +121,12 @@ function OpenConversation({ conversation }) {
   const title = chatTitle(conversation);
   const typers = typing[id];
   const groupInfo = groups[id];
+  // @mentions (groups): the other members for the "@" list, whether I may use "@all",
+  // and every name, so "@Full Name" is highlighted whole in the messages.
+  const groupMembers = groupInfo?.members;
+  const mentionMembers = useMemo(() => (group && groupMembers ? groupMembers.filter((m) => m.id !== me) : null), [group, groupMembers, me]);
+  const mentionAllAllowed = group && canMentionAll(groupMembers?.length ?? conversation.group?.memberCount ?? 0, groupInfo?.myRole ?? conversation.group?.myRole);
+  const mentionNames = useMemo(() => (group && groupMembers ? [...groupMembers.map((m) => m.name), ALL] : []), [group, groupMembers]);
   // 'typing' | 'recording' | undefined
   const peerActivity = group ? (typers ? Object.values(typers)[0] : undefined) : typers?.[peer.id];
   const isPeerTyping = Boolean(peerActivity);
@@ -133,21 +141,26 @@ function OpenConversation({ conversation }) {
   const closeViewer = useCallback(() => setViewer(null), []);
 
   /** Open the viewer on one photo/video, with every photo/video of the loaded chat to browse. */
-  const openMedia = useCallback(
-    (message, attachment) => {
-      const items = [];
-      for (const m of thread.items) {
-        if (!m.id || m.deletedAt) continue;
-        for (const a of m.attachments ?? []) {
-          if (a.kind !== 'image' && a.kind !== 'video') continue;
-          items.push({ ...a, senderName: m.senderId === me ? 'You' : (m.senderName ?? title), createdAt: m.createdAt, caption: m.body });
-        }
+  // The viewer is built from the messages as they are when a photo is clicked. Reading them
+  // through a ref keeps openMedia the same function, so a new message (or ticks, or someone
+  // coming online) doesn't re-render every bubble in the chat.
+  const mediaSource = useRef({ items: thread.items, me, title });
+  useLayoutEffect(() => {
+    mediaSource.current = { items: thread.items, me, title };
+  });
+  const openMedia = useCallback((_message, attachment) => {
+    const { items: messages, me: self, title: peerTitle } = mediaSource.current;
+    const items = [];
+    for (const m of messages) {
+      if (!m.id || m.deletedAt) continue;
+      for (const a of m.attachments ?? []) {
+        if (a.kind !== 'image' && a.kind !== 'video') continue;
+        items.push({ ...a, senderName: m.senderId === self ? 'You' : (m.senderName ?? peerTitle), createdAt: m.createdAt, caption: m.body });
       }
-      const index = items.findIndex((a) => a.id === attachment.id);
-      if (index !== -1) setViewer({ items, index });
-    },
-    [thread.items, me, title],
-  );
+    }
+    const index = items.findIndex((a) => a.id === attachment.id);
+    if (index !== -1) setViewer({ items, index });
+  }, []);
 
   // Drag & drop files anywhere on the chat.
   const dropHandlers = !allowedToSend
@@ -377,18 +390,20 @@ function OpenConversation({ conversation }) {
         </div>
       )}
       */}
-      <MessageList
-        conversationId={id}
-        peerName={title}
-        isGroupChat={group}
-        isPeerTyping={isPeerTyping}
-        highlightId={highlightId}
-        onOpenMenu={openMenu}
-        onJump={jumpTo}
-        onReact={openReactions}
-        onOpenMedia={openMedia}
-        wallpaper={wallpaper}
-      />
+      <MentionNames.Provider value={mentionNames}>
+        <MessageList
+          conversationId={id}
+          peerName={title}
+          isGroupChat={group}
+          isPeerTyping={isPeerTyping}
+          highlightId={highlightId}
+          onOpenMenu={openMenu}
+          onJump={jumpTo}
+          onReact={openReactions}
+          onOpenMedia={openMedia}
+          wallpaper={wallpaper}
+        />
+      </MentionNames.Provider>
       {group && !allowedToSend ? (
         <div className="safe-bottom flex items-center justify-center gap-2 border-t border-line bg-surface px-gutter pt-3 text-sm text-ink-muted">
           <Lock className="size-4" aria-hidden />
@@ -412,6 +427,8 @@ function OpenConversation({ conversation }) {
           onShareLocation={openLocation}
           peerName={title}
           me={me}
+          mentionMembers={mentionMembers}
+          mentionAll={mentionAllAllowed}
         />
         </>
       )}

@@ -134,7 +134,10 @@ export function chatReducer(state, action) {
     case 'conversation/upsert':
       return upsertConversations(state, [action.conversation]);
     case 'conversation/markedRead':
-      return updateConversation(state, action.conversationId, (c) => ({ ...c, unreadCount: 0 }));
+      return updateConversation(state, action.conversationId, (c) => ({ ...c, unreadCount: 0, unreadMention: false }));
+    case 'conversation/mentioned':
+      // Only while the mention is still unread (it may arrive after I already read the chat).
+      return updateConversation(state, action.conversationId, (c) => (c.unreadCount > 0 && !c.unreadMention ? { ...c, unreadMention: true } : c));
 
     // ---- Contacts ----
     case 'contacts/loading':
@@ -263,7 +266,7 @@ export function chatReducer(state, action) {
       if (receipt.byUserId === state.me) {
         // Another tab/device of mine read the conversation.
         return receipt.status === 'read'
-          ? updateConversation(state, receipt.conversationId, (c) => ({ ...c, unreadCount: 0 }))
+          ? updateConversation(state, receipt.conversationId, (c) => ({ ...c, unreadCount: 0, unreadMention: false }))
           : state;
       }
       let next = updateThread(state, receipt.conversationId, (t) => ({

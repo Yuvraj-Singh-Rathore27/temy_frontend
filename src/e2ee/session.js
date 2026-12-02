@@ -5,8 +5,6 @@ import {
   decryptContent,
   encryptBytes,
   encryptContent,
-  exportPublicKey,
-  generateDeviceKeys,
   openWithMessageKey,
   sealWithMessageKey,
   securityCode,
@@ -18,7 +16,8 @@ import { keystore } from './keystore.js';
  * End-to-end encryption on this device: setting up its keys, encrypting what we
  * send, decrypting what we receive, and the files that go with it.
  *
- * status: 'idle' | 'starting' | 'ready' | 'unavailable' (no Web Crypto: not HTTPS) | 'error'
+ * status: 'idle' | 'starting' | 'ready' | 'none' (this browser has no keys from back when messages
+ * were encrypted) | 'unavailable' (no Web Crypto: not HTTPS) | 'error'
  */
 let session = { status: 'idle', userId: null, deviceId: null, privateKey: null, publicKey: null };
 const listeners = new Set();
@@ -77,21 +76,23 @@ async function setUp(userId) {
   }
   update({ ...session, status: 'starting', userId });
   try {
-    let record = await keystore.getDevice(userId);
-    if (!record) {
-      const keyPair = await generateDeviceKeys();
-      record = { userId, keyPair, publicKey: await exportPublicKey(keyPair.publicKey), deviceId: null };
-      await keystore.saveDevice(record);
+    // New messages are no longer encrypted, so keys only matter for reading older ones, and only
+    // a browser that was registered back then can. Any other browser stays without keys and never
+    // registers: nothing was ever encrypted for it, and it would only use up a device slot.
+    const record = await keystore.getDevice(userId);
+    if (!record?.deviceId) {
+      update({ status: 'none', userId, deviceId: null, privateKey: null, publicKey: null });
+      return session;
     }
     let device;
     try {
       ({ device } = await http.post('/e2ee/devices', { publicKey: record.publicKey, name: deviceName() }));
     } catch (error) {
-      // This device was removed in "Linked devices": start over with new keys.
+      // This device was removed in "Linked devices": its keys can't open anything any more.
       if (error.code === 'DEVICE_REVOKED') {
         await keystore.deleteDevice(userId);
-        update({ ...session, status: 'idle' });
-        return setUp(userId);
+        update({ status: 'none', userId, deviceId: null, privateKey: null, publicKey: null });
+        return session;
       }
       throw error;
     }
@@ -259,7 +260,7 @@ function applyContent(message, content) {
 export async function decryptMessage(message) {
   if (!message?.e2ee) return message;
   const failed = (reason) => ({ ...message, body: '', sticker: null, attachments: [], attachmentSummary: null, location: null, encrypted: true, undecryptable: reason, e2ee: undefined });
-  if (session.status !== 'ready') return failed(session.status === 'unavailable' ? 'unavailable' : 'not-ready');
+  if (session.status !== 'ready') return failed({ unavailable: 'unavailable', none: 'no-key' }[session.status] ?? 'not-ready');
   try {
     const { content, messageKey } = await decryptContent({ e2ee: message.e2ee, conversationId: message.conversationId, senderId: message.senderId, me: me() });
     if (message.id) messageKeys.set(message.id, messageKey);

@@ -3,7 +3,7 @@ import { callsApi, recordingsApi } from '../api/endpoints.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useChatActions } from '../chat/ChatContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { showSystemNotification } from '../utils/notify.js';
+import { closeSystemNotification, showSystemNotification } from '../utils/notify.js';
 import { canShareScreen, mediaErrorMessage } from './CallContext.jsx';
 import { pickMimeType, startCallRecorder } from './callRecorder.js';
 import { createChunkUploader } from './chunkUploader.js';
@@ -292,6 +292,7 @@ export function GroupCallProvider({ children }) {
   /** Close every connection and release camera/microphone. */
   const teardown = useCallback(() => {
     playTone(null);
+    if (callRef.current?.id) closeSystemNotification(`groupcall-${callRef.current.id}`).catch(() => {});
     enteredRef.current = null;
     earlySignalsRef.current = [];
     stopRecordingRef.current?.();
@@ -396,6 +397,7 @@ export function GroupCallProvider({ children }) {
       }
       clearTimeout(closeTimer.current);
       playTone(null);
+      closeSystemNotification(`groupcall-${callId}`).catch(() => {});
       const ringing = callRef.current;
       setCall(ringing?.id === callId ? { phase: 'joining' } : null);
       // Already full as far as we know: say so before turning the camera on (the server still has the final say).
@@ -631,12 +633,13 @@ export function GroupCallProvider({ children }) {
           people: toPeople(payload.participants, meRef.current),
         });
         playTone('ring');
-        if (document.hidden) {
+        if (document.hidden || !document.hasFocus()) {
           showSystemNotification({
             title: payload.group.name,
             body: `${payload.startedBy.name} is calling the group (${payload.type})`,
             tag: `groupcall-${payload.id}`,
             url: `/c/${payload.conversationId}`,
+            requireInteraction: true,
           }).catch(() => {});
         }
       }),

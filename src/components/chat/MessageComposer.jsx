@@ -10,8 +10,10 @@ import { canRecordVoice, VoiceRecorder } from '../media/VoiceRecorder.jsx';
 import { IconButton } from '../ui/Button.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { ExpressionPicker } from './ExpressionPicker.jsx';
+import { MentionPicker } from './MentionPicker.jsx';
 import { SmartReplies } from './SmartReplies.jsx';
 import { messagePreview } from '../../utils/media.js';
+import { ALL, filterMembers, findMentions, insertMention, mentionQuery } from '../../utils/mentions.js';
 
 const MAX_HEIGHT_PX = 160;
 const drafts = new Map(); // conversationId -> unsent text (kept while switching chats)
@@ -19,9 +21,21 @@ const drafts = new Map(); // conversationId -> unsent text (kept while switching
 /**
  * Message input. `mode` is null, { type: 'reply', message } or { type: 'edit', message };
  * `onCancelMode` leaves reply/edit mode. `onPickFiles(files)` opens the send-files dialog.
+ * Groups pass `mentionMembers` (the other members) and `mentionAll` (may I use "@all"):
+ * typing "@" then opens a list of them.
  * Memoized: chat events elsewhere never re-render the input while the user types.
  */
-export const MessageComposer = memo(function MessageComposer({ conversationId, mode, onCancelMode, onPickFiles, onShareLocation, peerName, me }) {
+export const MessageComposer = memo(function MessageComposer({
+  conversationId,
+  mode,
+  onCancelMode,
+  onPickFiles,
+  onShareLocation,
+  peerName,
+  me,
+  mentionMembers = null,
+  mentionAll = false,
+}) {
   const { sendMessage, sendAttachments, sendSticker, sendPrepared, editMessage, setTyping } = useChatActions();
   const toast = useToast();
   const [text, setText] = useState(() => drafts.get(conversationId) ?? '');
@@ -33,6 +47,40 @@ export const MessageComposer = memo(function MessageComposer({ conversationId, m
   const draftBeforeEdit = useRef('');
   const typing = useTypingEmitter(conversationId, setTyping);
   const editing = mode?.type === 'edit';
+
+  // ---- @mentions: the "@…" being typed, the highlighted row, and an "@" closed with Esc ----
+  const [mention, setMention] = useState(null); // { start, query } | null
+  const [activeOption, setActiveOption] = useState(0);
+  const [dismissedAt, setDismissedAt] = useState(null);
+  const mentionOptions =
+    mention && mentionMembers && !editing && mention.start !== dismissedAt
+      ? [...(mentionAll && ALL.startsWith(mention.query.toLowerCase()) ? [{ id: ALL }] : []), ...filterMembers(mentionMembers, mention.query)]
+      : [];
+  const mentionOpen = mentionOptions.length > 0;
+
+  /** Look for an "@…" before the caret (after typing, clicking or moving the caret). */
+  const updateMention = (value, caret) => {
+    if (!mentionMembers) return;
+    const next = mentionQuery(value, caret);
+    setMention((current) => {
+      if (next?.start !== current?.start || next?.query !== current?.query) setActiveOption(0);
+      return next;
+    });
+    if (!next || next.start !== dismissedAt) setDismissedAt(null);
+  };
+
+  const pickMention = (option) => {
+    const el = textareaRef.current;
+    const caret = el?.selectionStart ?? text.length;
+    const result = insertMention(text, mention.start, caret, option.id === ALL ? ALL : option.name);
+    setText(result.text);
+    setMention(null);
+    typing.onInput(result.text);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(result.caret, result.caret);
+    });
+  };
 
   const closePicker = useCallback(() => setPickerOpen(false), []);
   useClickOutside(pickerRef, closePicker, pickerOpen);
@@ -88,8 +136,11 @@ export const MessageComposer = memo(function MessageComposer({ conversationId, m
       }
       return;
     }
-    sendMessage(conversationId, trimmed, mode?.type === 'reply' ? mode.message : null);
+    // Whoever is named in the text (picked from the list or typed in full) is sent along by id.
+    const found = mentionMembers ? findMentions(trimmed, mentionMembers, mentionAll) : null;
+    sendMessage(conversationId, trimmed, mode?.type === 'reply' ? mode.message : null, found && { mentions: found.ids, mentionAll: found.all });
     setText('');
+    setMention(null);
     if (mode) onCancelMode();
     textareaRef.current?.focus();
   };
@@ -198,6 +249,25 @@ export const MessageComposer = memo(function MessageComposer({ conversationId, m
   };
 
   const onKeyDown = (event) => {
+    // The @ list is open: arrows move, Enter/Tab choose, Esc closes it (and nothing else).
+    if (mentionOpen && !event.nativeEvent.isComposing) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        setActiveOption((i) => (i + step + mentionOptions.length) % mentionOptions.length);
+        return;
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault();
+        pickMention(mentionOptions[Math.min(activeOption, mentionOptions.length - 1)]);
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setDismissedAt(mention.start);
+        return;
+      }
+    }
     if (event.key === 'Escape' && mode) {
       event.preventDefault();
       cancelMode();
@@ -238,12 +308,21 @@ export const MessageComposer = memo(function MessageComposer({ conversationId, m
         )}
 
         <form
-          className="flex items-end gap-2"
+          className="relative flex items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             send();
           }}
         >
+          {/* The @ list spans the whole input row, so names have room on phones too. */}
+          {mentionOpen && !recording && (
+            <MentionPicker
+              options={mentionOptions}
+              active={Math.min(activeOption, mentionOptions.length - 1)}
+              onPick={pickMention}
+              onHover={setActiveOption}
+            />
+          )}
           {recording ? (
             <VoiceRecorder
               onSend={sendVoice}
@@ -287,10 +366,21 @@ export const MessageComposer = memo(function MessageComposer({ conversationId, m
                   onChange={(event) => {
                     setText(event.target.value);
                     if (!editing) typing.onInput(event.target.value);
+                    updateMention(event.target.value, event.target.selectionStart);
                   }}
+                  onSelect={(event) => updateMention(event.currentTarget.value, event.currentTarget.selectionStart)}
                   onKeyDown={onKeyDown}
                   onPaste={onPaste}
-                  onBlur={typing.stop}
+                  onBlur={(event) => {
+                    typing.stop();
+                    // Clicking a row keeps focus here (mousedown is prevented), so this is a real blur.
+                    if (!event.relatedTarget?.closest?.('#mention-list')) setMention(null);
+                  }}
+                  role={mentionMembers ? 'combobox' : undefined}
+                  aria-autocomplete={mentionMembers ? 'list' : undefined}
+                  aria-expanded={mentionMembers ? mentionOpen : undefined}
+                  aria-controls={mentionOpen ? 'mention-list' : undefined}
+                  aria-activedescendant={mentionOpen ? `mention-option-${Math.min(activeOption, mentionOptions.length - 1)}` : undefined}
                   placeholder={editing ? 'Edit your message' : 'Type a message'}
                   className={cn(
                     'scrollbar-thin block w-full resize-none rounded-pill border border-line bg-surface-muted px-4 py-2.5 text-message text-ink',

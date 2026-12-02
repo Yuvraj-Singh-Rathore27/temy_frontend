@@ -3,7 +3,7 @@ import { recordingsApi } from '../api/endpoints.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useChatActions } from '../chat/ChatContext.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
-import { showSystemNotification } from '../utils/notify.js';
+import { closeSystemNotification, showSystemNotification } from '../utils/notify.js';
 import { pickMimeType, startCallRecorder } from './callRecorder.js';
 import { createChunkUploader } from './chunkUploader.js';
 import { startTone } from './tones.js';
@@ -173,6 +173,7 @@ export function CallProvider({ children }) {
   /** Close the connection and release camera/microphone. */
   const teardown = useCallback(() => {
     playTone(null);
+    if (callRef.current?.id) closeSystemNotification(`call-${callRef.current.id}`).catch(() => {});
     // Before the tracks stop: the recorder flushes its last chunk and the recording is saved.
     stopRecordingRef.current?.();
     if (pcRef.current) {
@@ -376,6 +377,7 @@ export function CallProvider({ children }) {
     const current = callRef.current;
     if (current?.phase !== 'incoming') return;
     playTone(null);
+    closeSystemNotification(`call-${current.id}`).catch(() => {});
     setCall({ phase: 'connecting' });
     try {
       await acquireMedia(current.type);
@@ -632,12 +634,13 @@ export function CallProvider({ children }) {
           hostId: incoming.hostId,
         });
         playTone('ring');
-        if (document.hidden) {
+        if (document.hidden || !document.hasFocus()) {
           showSystemNotification({
             title: incoming.caller.name,
             body: `Incoming ${incoming.type} call`,
             tag: `call-${incoming.id}`,
             url: `/c/${incoming.conversationId}`,
+            requireInteraction: true,
           }).catch(() => {});
         }
       }),

@@ -55,12 +55,19 @@ export async function unsubscribePush() {
 }
 
 /** System notification while the tab is in the background. Clicking it opens `url`. */
-export async function showSystemNotification({ title, body, tag, url }) {
+export async function showSystemNotification({ title, body, tag, url, requireInteraction = false }) {
   if (notificationPermission() !== 'granted') return false;
   const registration = await getRegistration();
   if (!registration) return false;
-  await registration.showNotification(title, { body, tag, renotify: Boolean(tag), icon: '/favicon.svg', data: { url } });
+  await registration.showNotification(title, { body, tag, renotify: Boolean(tag), requireInteraction, icon: '/vestige-icon.png', data: { url } });
   return true;
+}
+
+/** Take away a notification that no longer applies, such as a call that stopped ringing. */
+export async function closeSystemNotification(tag) {
+  if (!notificationsSupported()) return;
+  const registration = await getRegistration();
+  for (const notification of (await registration?.getNotifications({ tag })) ?? []) notification.close();
 }
 
 let audioContext = null;

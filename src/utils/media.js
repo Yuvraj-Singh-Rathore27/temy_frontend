@@ -1,4 +1,5 @@
 import { pdfPreview } from './pdf.js';
+import { plainText } from './richText.js';
 // Mirrors the server's per-kind limits (server/.env MAX_*_MB). The server enforces them.
 export const MAX_BYTES = {
   image: 16 * 1024 * 1024,
@@ -79,8 +80,9 @@ export function messagePreview(message) {
   if (message?.undecryptable) return '🔒 Encrypted message';
   const summary = summarizeAttachments(message);
   const label = summary ? attachmentLabel(summary) : '';
-  if (label && message.body) return `${label.split(' ')[0]} ${message.body}`;
-  return label || message?.body || '';
+  const body = plainText(message?.body); // without ``` and *bold* marks
+  if (label && body) return `${label.split(' ')[0]} ${body}`;
+  return label || body;
 }
 
 function loadImage(file) {

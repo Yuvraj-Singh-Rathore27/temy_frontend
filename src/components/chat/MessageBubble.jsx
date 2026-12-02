@@ -2,6 +2,7 @@ import { memo, useMemo, useRef } from 'react';
 import { Ban, ChevronDown, Forward, Lock, Phone, PhoneMissed, RotateCw, Star, Trash2, Video } from 'lucide-react';
 import { formatTime } from '../../utils/format.js';
 import { attachmentLabel, locationLabel } from '../../utils/media.js';
+import { plainText } from '../../utils/richText.js';
 import { groupReactions } from '../../utils/messages.js';
 import { LocationBubble } from '../location/LocationBubble.jsx';
 import { MessageAttachments } from '../media/MessageAttachments.jsx';
@@ -11,6 +12,7 @@ import { eventText, isMissedCall } from '../../utils/conversation.js';
 import { SecureImage } from '../media/SecureMedia.jsx';
 import { Sticker } from '../stickers/Sticker.jsx';
 import { MessageStatus } from './MessageStatus.jsx';
+import { RichText } from './RichText.jsx';
 
 const LONG_PRESS_MS = 450;
 
@@ -21,25 +23,9 @@ const UNDECRYPTABLE = {
   unavailable: 'Open VAKA over HTTPS to read encrypted messages.',
   'not-ready': 'Decrypting…',
 };
-const MENTION = /(@[\p{L}\p{N}_]+)/u;
-
-/** Message text with @mentions emphasised (still plain text — no HTML is ever interpreted). */
-function withMentions(text, mine) {
-  if (!text.includes('@')) return text;
-  return text.split(MENTION).map((part, i) =>
-    i % 2 === 1 ? (
-      <span key={i} className={cn('font-semibold', mine ? 'text-white underline decoration-white/50' : 'text-brand-700')}>
-        {part}
-      </span>
-    ) : (
-      part
-    ),
-  );
-}
-
 /**
- * One chat bubble. Message text is rendered as plain text (React escapes it),
- * never as HTML, so user content cannot inject markup.
+ * One chat bubble. Message text goes through RichText (links, code, *bold*, @mentions),
+ * which builds React elements from plain strings and never interprets HTML.
  *
  * Memoized: the reducer keeps unchanged message objects by reference, so only
  * bubbles whose message (or grouping/highlight) actually changed re-render.
@@ -116,7 +102,7 @@ export const MessageBubble = memo(function MessageBubble({
           onTouchEnd={cancelPress}
           onTouchMove={cancelPress}
           className={cn(
-            'group relative rounded-bubble transition-shadow',
+            'group relative max-w-full rounded-bubble transition-shadow', // max-w-full: a wide code block scrolls instead of stretching the bubble
             isSticker
               ? 'text-ink'
               : cn('px-3.5 pt-2 pb-1.5 shadow-bubble', mine ? 'bg-bubble-out text-bubble-out-ink' : 'bg-bubble-in text-bubble-in-ink'),
@@ -176,7 +162,7 @@ export const MessageBubble = memo(function MessageBubble({
                   ? 'This message was deleted'
                   : message.replyTo.sticker
                     ? '🩷 Sticker'
-                    : message.replyTo.body ||
+                    : plainText(message.replyTo.body) ||
                       (message.replyTo.locationKind
                         ? locationLabel(message.replyTo.locationKind === 'live')
                         : attachmentLabel({ kind: message.replyTo.attachmentKind }))}
@@ -212,9 +198,11 @@ export const MessageBubble = memo(function MessageBubble({
               <MessageAttachments message={message} mine={mine} onOpenMedia={onOpenMedia} onCancelUpload={onDiscard} />
               {message.location && !message.location.summaryOnly && <LocationBubble message={message} mine={mine} />}
               {message.body && (
-                <p className={cn('pr-4 text-message break-words whitespace-pre-wrap', message.attachments?.length > 0 && 'mt-1.5')}>
-                  {withMentions(message.body, mine)}
-                </p>
+                <RichText
+                  text={message.body}
+                  mine={mine}
+                  className={cn('pr-4 text-message break-words whitespace-pre-wrap', message.attachments?.length > 0 && 'mt-1.5')}
+                />
               )}
             </>
           )}

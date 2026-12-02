@@ -13,6 +13,7 @@ import { inputClass } from '../ui/Input.jsx';
 import { Modal } from '../ui/Modal.jsx';
 import { Spinner } from '../ui/Spinner.jsx';
 import { MessageStatus } from './MessageStatus.jsx';
+import { RichText } from './RichText.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { messagePreview } from '../../utils/media.js';
 import { canSend, chatAvatar, chatTitle } from '../../utils/conversation.js';
@@ -120,7 +121,11 @@ export function MessageDetailsDialog({ message, isGroup, onClose }) {
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
           <div className="flex justify-end py-2">
             <div className="max-w-[85%] rounded-bubble bg-bubble-out px-3.5 pt-2 pb-1.5 text-bubble-out-ink shadow-bubble">
-              <p className="text-sm break-words whitespace-pre-wrap">{message.body || messagePreview(message)}</p>
+              {message.body ? (
+                <RichText text={message.body} mine className="text-sm break-words whitespace-pre-wrap" />
+              ) : (
+                <p className="text-sm break-words whitespace-pre-wrap">{messagePreview(message)}</p>
+              )}
               <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] opacity-80">
                 {formatTime(message.createdAt)}
                 <MessageStatus status={overall} />

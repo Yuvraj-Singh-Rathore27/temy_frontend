@@ -8,6 +8,7 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue.js';
 import { formatLastSeen, formatListTime } from '../../utils/format.js';
 import { cn } from '../../utils/misc.js';
 import { Avatar } from '../ui/Avatar.jsx';
+import { PersonName } from '../ui/PersonName.jsx';
 import { UnreadBadge } from '../ui/Badge.jsx';
 import { Button, IconButton } from '../ui/Button.jsx';
 import { Spinner } from '../ui/Spinner.jsx';
@@ -54,7 +55,7 @@ export function ContactsPanel({ query }) {
           <ul className="space-y-0.5">
             {filtered.map(({ contact, conversation }) => (
               <li key={contact.id}>
-                <ContactRow contact={contact} conversation={conversation} onError={setActionError} />
+                <ContactRow contact={contact} conversation={conversation} searching={Boolean(term)} onError={setActionError} />
               </li>
             ))}
           </ul>
@@ -65,7 +66,7 @@ export function ContactsPanel({ query }) {
 }
 
 /** Memoized: re-renders only when this contact, its conversation or its busy state changes. */
-const ContactRow = memo(function ContactRow({ contact, conversation, onError }) {
+const ContactRow = memo(function ContactRow({ contact, conversation, searching, onError }) {
   const { openConversation, removeContact } = useChatActions();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(null);
@@ -101,13 +102,19 @@ const ContactRow = memo(function ContactRow({ contact, conversation, onError }) 
       <Avatar user={contact} showStatus />
       <button type="button" onClick={open} className="min-w-0 flex-1 text-left" disabled={Boolean(busy)}>
         <div className="flex items-baseline justify-between gap-2">
-          <p className={cn('truncate text-sm text-ink', unreadCount > 0 ? 'font-semibold' : 'font-medium')}>{contact.name}</p>
+          {searching ? (
+            <PersonName user={contact} className={cn('text-sm text-ink', unreadCount > 0 ? 'font-semibold' : 'font-medium')} />
+          ) : (
+            <p className={cn('truncate text-sm text-ink', unreadCount > 0 ? 'font-semibold' : 'font-medium')}>{contact.name}</p>
+          )}
           {lastMessage && <time className="shrink-0 text-2xs text-ink-faint">{formatListTime(lastMessage.createdAt)}</time>}
         </div>
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate text-xs text-ink-muted">
             {contact.isBlocked ? (
               <span className="text-danger">Blocked</span>
+            ) : searching && contact.email ? (
+              contact.email
             ) : lastMessage ? (
               messagePreview(lastMessage)
             ) : contact.isOnline ? (
@@ -212,7 +219,7 @@ const PersonRow = memo(function PersonRow({ person, onError }) {
     <div className="flex items-center gap-3 rounded-control px-3 py-2 hover:bg-surface-muted">
       <Avatar user={person} showStatus />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-ink">{person.name}</p>
+        <PersonName user={person} className="text-sm font-medium text-ink" />
         {(person.email || person.about) && <p className="truncate text-xs text-ink-muted">{person.email || person.about}</p>}
       </div>
       {state === 'blocked' || state === 'unblocking' ? (

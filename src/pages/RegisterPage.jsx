@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Lock, Mail, User } from 'lucide-react';
+import { Building2, IdCard, Lock, Mail, User } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { AuthLayout } from '../components/layout/AuthLayout.jsx';
@@ -9,7 +9,7 @@ import { ErrorState } from '../components/ui/States.jsx';
 import { useForm } from '../hooks/useForm.js';
 import { isEmail, validateName, validatePassword } from '../utils/validation.js';
 
-function validate({ name, email, password, confirm }) {
+function validate({ name, email, employeeId, department, password, confirm }) {
   const errors = {};
   const nameError = validateName(name);
   if (nameError) errors.name = nameError;
@@ -17,6 +17,8 @@ function validate({ name, email, password, confirm }) {
   const passwordError = validatePassword(password);
   if (passwordError) errors.password = passwordError;
   if (confirm !== password) errors.confirm = 'Passwords do not match';
+  if (employeeId.trim().length > 50) errors.employeeId = 'Employee ID must be at most 50 characters';
+  if (department.trim().length > 100) errors.department = 'Department must be at most 100 characters';
   return errors;
 }
 
@@ -24,14 +26,21 @@ export default function RegisterPage() {
   const { register } = useAuth();
   const navigate = useNavigate();
   const [formError, setFormError] = useState('');
-  const form = useForm({ name: '', email: '', password: '', confirm: '' }, validate);
+  const form = useForm({ name: '', email: '', employeeId: '', department: '', password: '', confirm: '' }, validate);
 
-  const onSubmit = form.handleSubmit(async ({ name, email, password }) => {
+  const onSubmit = form.handleSubmit(async ({ name, email, employeeId, department, password }) => {
     setFormError('');
     try {
       // Create the account. With email verification on (server setting), the verify page
       // confirms the emailed code; otherwise the user is already signed in.
-      const result = await register({ name: name.trim(), email: email.trim(), password });
+      const result = await register({
+        name: name.trim(),
+        email: email.trim(),
+        // Both optional: left out when empty.
+        employeeId: employeeId.trim() || undefined,
+        department: department.trim() || undefined,
+        password,
+      });
       if (result.requiresVerification) navigate('/verify-email', { state: result });
       else navigate('/', { replace: true });
     } catch (error) {
@@ -57,6 +66,24 @@ export default function RegisterPage() {
         <ErrorState message={formError} onDismiss={() => setFormError('')} />
         <Input label="Full name" icon={User} autoComplete="name" autoFocus placeholder="Jane Doe" maxLength={80} {...form.field('name')} />
         <Input label="Email" type="email" icon={Mail} autoComplete="email" placeholder="you@example.com" {...form.field('email')} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input
+            label="Employee ID (optional)"
+            icon={IdCard}
+            autoComplete="off"
+            placeholder="e.g. EMP1024"
+            maxLength={50}
+            {...form.field('employeeId')}
+          />
+          <Input
+            label="Department (optional)"
+            icon={Building2}
+            autoComplete="organization-title"
+            placeholder="e.g. Sales"
+            maxLength={100}
+            {...form.field('department')}
+          />
+        </div>
         <Input
           label="Password"
           type="password"

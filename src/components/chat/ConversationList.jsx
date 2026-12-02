@@ -12,6 +12,7 @@ import { UnreadBadge } from '../ui/Badge.jsx';
 import { ActivityLabel } from './TypingIndicator.jsx';
 import { messagePreview } from '../../utils/media.js';
 import { chatAvatar, chatTitle, eventText, isGroup } from '../../utils/conversation.js';
+import { PersonName } from '../ui/PersonName.jsx';
 
 export function ConversationList({ conversations, filter, onFindPeople }) {
   const { conversationsStatus, conversationsError, typing } = useChatState();
@@ -42,7 +43,7 @@ export function ConversationList({ conversations, filter, onFindPeople }) {
     <ul className="space-y-0.5 p-2">
       {conversations.map((conversation) => (
         <li key={conversation.id}>
-          <ConversationItem conversation={conversation} activity={currentActivity(typing[conversation.id])} />
+          <ConversationItem conversation={conversation} activity={currentActivity(typing[conversation.id])} searching={Boolean(filter)} />
         </li>
       ))}
     </ul>
@@ -53,7 +54,7 @@ export function ConversationList({ conversations, filter, onFindPeople }) {
 const currentActivity = (typers) => (typers ? Object.values(typers)[0] : undefined);
 
 /** Memoized: re-renders only when this conversation object or its typing activity changes. */
-const ConversationItem = memo(function ConversationItem({ conversation, activity }) {
+const ConversationItem = memo(function ConversationItem({ conversation, activity, searching }) {
   const { me } = useChatActions();
   const { lastMessage, unreadCount } = conversation;
   const group = isGroup(conversation);
@@ -71,7 +72,11 @@ const ConversationItem = memo(function ConversationItem({ conversation, activity
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p className={cn('flex min-w-0 items-center gap-1 text-sm text-ink', unread ? 'font-semibold' : 'font-medium')}>
-            <span className="truncate">{chatTitle(conversation)}</span>
+            {searching && !group ? (
+              <PersonName user={conversation.peer} />
+            ) : (
+              <span className="truncate">{chatTitle(conversation)}</span>
+            )}
             {conversation.mutedUntil && <BellOff className="size-3.5 shrink-0 text-ink-faint" aria-label="Muted" />}
           </p>
           <time className={cn('shrink-0 text-2xs', unread ? 'font-semibold text-brand-600' : 'text-ink-faint')}>
@@ -80,7 +85,9 @@ const ConversationItem = memo(function ConversationItem({ conversation, activity
         </div>
         <div className="mt-0.5 flex items-center gap-2">
           <p className={cn('flex min-w-0 flex-1 items-center gap-1 text-sm', unread ? 'text-ink-soft' : 'text-ink-muted')}>
-            {activity ? (
+            {searching && !group && conversation.peer?.email ? (
+              <span className="truncate">{conversation.peer.email}</span>
+            ) : activity ? (
               <ActivityLabel activity={activity} />
             ) : lastMessage ? (
               <>
@@ -97,6 +104,16 @@ const ConversationItem = memo(function ConversationItem({ conversation, activity
               <span className="truncate italic text-ink-faint">No messages yet</span>
             )}
           </p>
+          {unread && conversation.unreadMention && (
+            // Someone @mentioned me (or "@all") in what I haven't read yet.
+            <span
+              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-600 text-2xs font-bold text-white"
+              aria-label="You were mentioned"
+              title="You were mentioned"
+            >
+              @
+            </span>
+          )}
           {unread && <UnreadBadge count={unreadCount} />}
         </div>
       </div>

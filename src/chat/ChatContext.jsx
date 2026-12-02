@@ -11,6 +11,7 @@ import { Avatar } from '../components/ui/Avatar.jsx';
 import { useToast } from '../components/ui/Toast.jsx';
 import { canUseLocation, distanceMeters, locationPermission, toCoords } from '../utils/location.js';
 import { messagePreview } from '../utils/media.js';
+import { canMentionAll, mentionsAll } from '../utils/mentions.js';
 import {
   currentSubscription,
   mentionsName,
@@ -57,6 +58,13 @@ function isViewing(activeId, conversationId) {
  * Owns the socket connection and the chat cache for the signed-in user.
  * Components read state with useChatState() and call actions from useChatActions().
  */
+// A connection can stop working without the browser noticing (sleep, Wi-Fi change), so chats are also
+// checked over HTTP: every so often while the tab is showing, and when the user comes back to it.
+const SYNC_INTERVAL_MS = 45_000;
+const SYNC_ON_RETURN_GAP_MS = 5_000;
+
+const lastSavedId = (thread) => [...thread.items].reverse().find((m) => m.id)?.id;
+
 export function ChatProvider({ children }) {
   const { user, endSession, updateUser } = useAuth();
   // navigate() changes identity on every route change; a ref keeps callbacks (and the socket) stable.
@@ -81,6 +89,9 @@ export function ChatProvider({ children }) {
   const activeIdRef = useRef(null);
   const typingTimers = useRef(new Map());
   const pendingFetches = useRef(new Map());
+  // Where each chat was when the connection dropped: conversationId -> last message id. Catching up
+  // starts here, because messages arriving meanwhile (mine over HTTP) must not hide the ones in between.
+  const syncPoints = useRef(new Map());
 
   // ---------- data loading ----------
 
@@ -142,12 +153,12 @@ export function ChatProvider({ children }) {
     }
   }, []);
 
-  /** After a reconnect: fetch everything newer than what each open thread already has. */
-  const catchUpThreads = useCallback(async () => {
-    const threads = Object.entries(stateRef.current.threads).filter(([, t]) => t.status === 'ready');
+  /** Fetch every message each loaded thread may have missed (`needsIt`: only some threads). */
+  const catchUpThreads = useCallback(async (needsIt = () => true) => {
+    const threads = Object.entries(stateRef.current.threads).filter(([id, t]) => t.status === 'ready' && needsIt(Number(id), t));
     await Promise.all(
       threads.map(async ([conversationId, thread]) => {
-        let after = [...thread.items].reverse().find((m) => m.id)?.id;
+        let after = syncPoints.current.get(Number(conversationId)) ?? lastSavedId(thread);
         if (!after) return loadThread(Number(conversationId));
         try {
           // Page forward until we are current.
@@ -157,8 +168,9 @@ export function ChatProvider({ children }) {
             if (messages.length < 100) break;
             after = messages[messages.length - 1].id;
           }
+          syncPoints.current.delete(Number(conversationId));
         } catch {
-          // The next reconnect or a manual reload will retry.
+          // The sync point stays, so the next check retries from the same place.
         }
       }),
     );
@@ -218,6 +230,9 @@ export function ChatProvider({ children }) {
           attachmentIds: message.attachmentIds ?? [],
           sticker: message.sticker ?? undefined,
           location,
+          // People picked from the @ list (kept on the pending message, so a retry still sends them).
+          mentions: message.mentionIds?.length ? message.mentionIds : undefined,
+          mentionAll: message.mentionAll || undefined,
         }),
       );
       dispatch({ type: 'message/received', message: saved, countUnread: false });
@@ -269,10 +284,12 @@ export function ChatProvider({ children }) {
     [me],
   );
 
-  /** `replyTo`: the message being answered (optional). */
+  /** `replyTo`: the message being answered (optional). `mentions`: { mentions: ids, mentionAll } in groups. */
   const sendMessage = useCallback(
-    (conversationId, body, replyTo = null) => {
+    (conversationId, body, replyTo = null, mentions = null) => {
       const message = outgoing(conversationId, body, replyTo);
+      if (mentions?.mentions?.length) message.mentionIds = mentions.mentions;
+      if (mentions?.mentionAll) message.mentionAll = true;
       dispatch({ type: 'message/pending', message });
       deliver(message);
     },
@@ -598,16 +615,23 @@ export function ChatProvider({ children }) {
       const settings = s.settings ?? DEFAULT_SETTINGS;
       if (!settings.notificationsEnabled) return;
       const conversation = s.conversations[message.conversationId];
-      const mentioned = mentionsName(message.body, user.name);
+      const group = isGroup(conversation);
+      // Same rule as the server's push: the mentioned ids it sent along (and "@all", already checked
+      // there), or else names typed in the text (messages from older apps).
+      const byId = message.mentions?.length > 0 || message.mentionAll === true;
+      const named = byId ? Boolean(message.mentions?.includes(me)) : mentionsName(message.body, user.name);
+      const senderRole = s.groups[message.conversationId]?.members?.find((m) => m.id === message.senderId)?.role;
+      const everyone =
+        group && !named && (byId ? message.mentionAll === true : mentionsAll(message.body) && canMentionAll(conversation.group?.memberCount ?? 0, senderRole));
+      const mentioned = named || everyone;
       const muted = conversation?.mutedUntil && new Date(conversation.mutedUntil) > new Date();
       if (muted && !mentioned) return;
       const hidden = document.visibilityState === 'hidden' || !document.hasFocus();
       if (!hidden && activeIdRef.current === message.conversationId) return; // already reading it
 
-      const group = isGroup(conversation);
       const sender = message.senderName ?? conversation?.peer?.name ?? 'Someone';
       const name = conversation ? chatTitle(conversation) : 'New message';
-      const title = mentioned ? `${sender} mentioned you${group ? ` in ${name}` : ''}` : name;
+      const title = everyone ? `${sender} mentioned everyone in ${name}` : mentioned ? `${sender} mentioned you${group ? ` in ${name}` : ''}` : name;
       const text = settings.messagePreview ? messagePreview(message) : 'New message';
       const body = group && !mentioned ? `${sender}: ${text}` : text;
       const url = `/c/${message.conversationId}`;
@@ -785,7 +809,7 @@ export function ChatProvider({ children }) {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return undefined;
     const onMessage = (event) => {
-      if (event.data?.type === 'temu:navigate' && typeof event.data.url === 'string' && event.data.url.startsWith('/')) {
+      if (event.data?.type === 'vaka:navigate' && typeof event.data.url === 'string' && event.data.url.startsWith('/')) {
         navigate(event.data.url);
       }
     };
@@ -961,6 +985,9 @@ export function ChatProvider({ children }) {
     const socket = createSocket();
     socketRef.current = socket;
     let hadSession = false;
+    let syncing = false;
+    let lastSync = 0;
+    let liveMessages = 0;
     let closed = false;
 
     // Group receipts waiting to be sent: conversationId -> { readId, deliveredId, timer }.
@@ -1004,27 +1031,57 @@ export function ChatProvider({ children }) {
       for (const handler of listenersRef.current.get(event) ?? []) handler(payload);
     });
 
+    /** Check over HTTP that nothing was missed, fetching only the chats that are behind. */
+    const syncChats = async () => {
+      if (closed || syncing || !navigator.onLine) return;
+      syncing = true;
+      lastSync = Date.now();
+      const liveBefore = liveMessages;
+      try {
+        const { conversations } = await conversationsApi.list();
+        if (closed) return;
+        // A live message came in meanwhile: this list may predate it, so don't let it overwrite the newer state.
+        if (liveBefore === liveMessages) dispatch({ type: 'conversations/loaded', conversations });
+        const newest = new Map(conversations.map((c) => [c.id, c.lastMessage?.id ?? 0]));
+        await catchUpThreads((id, thread) => syncPoints.current.has(id) || newest.get(id) > (lastSavedId(thread) ?? 0));
+        if (isViewing(activeIdRef.current, activeIdRef.current)) markRead(activeIdRef.current);
+      } catch {
+        // Server unreachable: the next check tries again.
+      } finally {
+        syncing = false;
+      }
+    };
+    const syncOnReturn = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastSync >= SYNC_ON_RETURN_GAP_MS) syncChats();
+    };
+    const syncTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') syncChats();
+    }, SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange', syncOnReturn);
+    window.addEventListener('focus', syncOnReturn);
+    window.addEventListener('pageshow', syncOnReturn);
+
     socket.on('session:ready', () => {
       dispatch({ type: 'connection', status: 'connected' });
       // Encryption setup failed earlier (e.g. server unreachable): try again now that we're connected.
       if (['error', 'idle'].includes(e2eeSessionState().status)) startE2eeSession(me);
-      if (hadSession) {
-        // Reconnected: re-sync everything the socket may have missed.
-        loadConversations();
-        loadContacts();
-        catchUpThreads().then(() => {
-          flushPending();
-          if (isViewing(activeIdRef.current, activeIdRef.current)) markRead(activeIdRef.current);
-        });
-      } else {
+      // Re-sync everything the socket may have missed: while it was down, or before it first connected.
+      loadConversations();
+      if (hadSession) loadContacts();
+      catchUpThreads().then(() => {
         flushPending();
-      }
+        if (isViewing(activeIdRef.current, activeIdRef.current)) markRead(activeIdRef.current);
+      });
       hadSession = true;
     });
 
     socket.on('disconnect', (reason) => {
       dispatch({ type: 'typing/clearAll' });
       if (closed) return;
+      for (const [id, thread] of Object.entries(stateRef.current.threads)) {
+        const last = thread.status === 'ready' ? lastSavedId(thread) : null;
+        if (last && !syncPoints.current.has(Number(id))) syncPoints.current.set(Number(id), last);
+      }
       dispatch({ type: 'connection', status: 'reconnecting' });
       // Server-initiated disconnects (token expiry) are not retried automatically.
       if (reason === 'io server disconnect') reauthenticate();
@@ -1047,6 +1104,7 @@ export function ChatProvider({ children }) {
     });
 
     socket.on('message:new', async (incoming) => {
+      liveMessages += 1;
       const message = await decryptMessage(incoming);
       const fromPeer = message.senderId !== me;
       // A conversation fetched now was loaded after this message was saved, so its
@@ -1057,6 +1115,8 @@ export function ChatProvider({ children }) {
           await fetchConversation(message.conversationId);
           alreadyCounted = true;
         } catch {
+          // The chat couldn't be loaded: the message is saved, so bring both in shortly.
+          setTimeout(syncChats, 2000);
           return;
         }
       }
@@ -1121,7 +1181,10 @@ export function ChatProvider({ children }) {
     socket.on('notifications:read', ({ unread }) => dispatch({ type: 'notifications/unread', count: unread }));
     socket.on('notification:new', (notification) => {
       dispatch({ type: 'notifications/increment' });
-      // Mentions were already announced with their message.
+      // Mentions were already announced with their message; the chat list shows "@" until it's read.
+      if (notification.type === 'mention' && notification.conversationId) {
+        dispatch({ type: 'conversation/mentioned', conversationId: notification.conversationId });
+      }
       if (notification.type === 'contact_added') {
         toast.notice({
           title: notification.actor.name,
@@ -1168,9 +1231,10 @@ export function ChatProvider({ children }) {
 
     // Device keys only open older end-to-end encrypted messages, so chats load without waiting for them.
     startE2eeSession(me);
-    // The keys became ready after the app had loaded: decrypt older messages on screen.
+    // The keys became ready after the app had loaded: decrypt older messages on screen. If this
+    // browser turned out to have none, redo them too, so they explain why instead of "Decrypting…".
     const stopWatching = onE2eeSessionChange((current) => {
-      if (closed || current.status !== 'ready') return;
+      if (closed || !['ready', 'none', 'unavailable'].includes(current.status)) return;
       const s = stateRef.current;
       const notReady = (m) => m?.undecryptable === 'not-ready';
       const pendingThreads = Object.entries(s.threads).filter(([, t]) => t.items.some(notReady));
@@ -1188,6 +1252,10 @@ export function ChatProvider({ children }) {
     const timers = typingTimers.current;
     return () => {
       closed = true;
+      clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', syncOnReturn);
+      window.removeEventListener('focus', syncOnReturn);
+      window.removeEventListener('pageshow', syncOnReturn);
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
       socket.removeAllListeners();

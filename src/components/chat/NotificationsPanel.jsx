@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../../api/endpoints.js';
 import { useChatActions } from '../../chat/ChatContext.jsx';
 import { formatListTime } from '../../utils/format.js';
+import { plainText } from '../../utils/richText.js';
 import { cn } from '../../utils/misc.js';
 import { Panel } from '../layout/Panel.jsx';
 import { Avatar } from '../ui/Avatar.jsx';
@@ -69,7 +70,7 @@ export function NotificationsPanel({ onClose }) {
                   <p className="text-sm text-ink">
                     <span className="font-semibold">{n.actor?.name ?? 'Someone'}</span> {TEXT[n.type]}
                   </p>
-                  {n.preview && <p className="mt-0.5 line-clamp-2 text-sm break-words text-ink-muted">{n.preview}</p>}
+                  {n.preview && <p className="mt-0.5 line-clamp-2 text-sm break-words text-ink-muted">{plainText(n.preview)}</p>}
                   <time className="text-2xs text-ink-faint">{formatListTime(n.createdAt)}</time>
                 </div>
               </button>
