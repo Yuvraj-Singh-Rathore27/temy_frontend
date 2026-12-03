@@ -7,23 +7,65 @@ import { cn } from '../../utils/misc.js';
 export const MentionNames = createContext([]);
 
 /**
- * Message text with chat formatting: links, ```code blocks```, `inline code`,
- * *bold*, _italic_, ~strike~ and @mentions. Built from plain strings only, never HTML.
+ * What a click on an @mention does: (name, mentionIds) => void, where mentionIds are the ids the
+ * message says it mentions. Not provided (search results, previews…): mentions stay plain text.
  */
-export function RichText({ text, mine, className }) {
+export const MentionClick = createContext(null);
+const MessageMentionIds = createContext(undefined);
+
+/**
+ * Message text with chat formatting: links, ```code blocks```, `inline code`,
+ * *bold*, _italic_, ~strike~, @mentions, numbered/bulleted lists and quotes.
+ * Built from plain strings only, never HTML.
+ */
+export function RichText({ text, mine, className, mentionIds }) {
   const names = useContext(MentionNames);
   const blocks = useMemo(() => parseMessage(text, names), [text, names]);
   return (
+    <MessageMentionIds.Provider value={mentionIds}>
+      <RichBlocks blocks={blocks} mine={mine} className={className} />
+    </MessageMentionIds.Provider>
+  );
+}
+
+function RichBlocks({ blocks, mine, className }) {
+  return (
     <div className={className}>
-      {blocks.map((block, i) =>
-        block.t === 'code' ? (
-          <CodeBlock key={i} lang={block.lang} code={block.v} />
-        ) : (
+      {blocks.map((block, i) => {
+        if (block.t === 'code') return <CodeBlock key={i} lang={block.lang} code={block.v} />;
+        if (block.t === 'list') {
+          const List = block.ordered ? 'ol' : 'ul';
+          return (
+            <List
+              key={i}
+              start={block.ordered && block.start !== 1 ? block.start : undefined}
+              className={cn('my-0.5 space-y-0.5 pl-5 whitespace-normal', block.ordered ? 'list-decimal' : 'list-disc', mine ? 'marker:text-white/80' : 'marker:text-ink-muted')}
+            >
+              {block.items.map((item, j) => (
+                <li key={j} className="pl-0.5 whitespace-pre-wrap">
+                  <Inline nodes={item} mine={mine} />
+                </li>
+              ))}
+            </List>
+          );
+        }
+        if (block.t === 'quote') {
+          return (
+            <span key={i} className={cn('my-0.5 block border-l-[3px] pl-2', mine ? 'border-white/60 text-white/90' : 'border-brand-400 text-ink-muted')}>
+              {block.lines.map((line, j) => (
+                <span key={j} className="block">
+                  <Inline nodes={line} mine={mine} />
+                </span>
+              ))}
+            </span>
+          );
+        }
+        return (
           <span key={i} className="block">
             <Inline nodes={block.c} mine={mine} />
           </span>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -44,11 +86,7 @@ function Inline({ nodes, mine }) {
           </a>
         );
       case 'mention':
-        return (
-          <span key={i} className={cn('font-semibold', mine ? 'text-white underline decoration-white/50' : 'text-brand-700')}>
-            {node.v}
-          </span>
-        );
+        return <Mention key={i} name={node.v} mine={mine} />;
       case 'code':
         return (
           <code key={i} className={cn('rounded px-1 py-px font-mono text-[0.85em]', mine ? 'bg-black/20' : 'bg-ink/10')}>
@@ -77,6 +115,27 @@ function Inline({ nodes, mine }) {
         return node.v;
     }
   });
+}
+
+/** "@Name": plain highlighted text, or a button that opens that person's profile when the chat allows it. */
+function Mention({ name, mine }) {
+  const onClick = useContext(MentionClick);
+  const ids = useContext(MessageMentionIds);
+  const look = cn('font-semibold', mine ? 'text-white underline decoration-white/50' : 'text-brand-700');
+  if (!onClick) return <span className={look}>{name}</span>;
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation(); // not a click on the bubble
+        onClick(name, ids);
+      }}
+      title={`See ${name.slice(1)}`}
+      className={cn(look, 'cursor-pointer rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current')}
+    >
+      {name}
+    </button>
+  );
 }
 
 /** A dark code box with a Copy button; long lines scroll sideways so commands stay exact. */

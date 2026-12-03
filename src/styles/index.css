@@ -657,3 +657,26 @@
   .vaka-wave, .vaka-sun, .vaka-ring, .vaka-tile, .vaka-bubble, .vestige-theme button[type='submit']::after { animation: none !important; }
   .vaka-card.v-fade-up { animation: none; opacity: 1; }
 }
+
+/* ---- Message box: live formatting preview (ComposerHighlight.jsx) ----
+   The textarea keeps working as always; while the preview is shown its own text is transparent
+   and this layer paints the same characters on top. Nothing here may change a character's width. */
+.composer-live { color: transparent; caret-color: var(--color-ink); }
+.composer-live::selection { color: transparent; }
+.composer-preview {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-style: solid;
+  border-color: transparent;
+  color: var(--color-ink);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.composer-preview .cm-mark { color: var(--color-ink-faint); }
+.composer-preview .cm-b { -webkit-text-stroke: 0.035em currentColor; }
+.composer-preview .cm-i { display: inline-block; transform: skewX(-11deg); }
+.composer-preview .cm-s { text-decoration: line-through; }
+.composer-preview .cm-code { background: color-mix(in oklab, currentColor 12%, transparent); border-radius: 3px; }
+.composer-preview .cm-word { white-space: nowrap; }

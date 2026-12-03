@@ -10,7 +10,9 @@ import { wallpaperStyle } from '../../utils/appearance.js';
 import { canSend, chatTitle, isGroup, typingText } from '../../utils/conversation.js';
 import { canEdit, isActionable } from '../../utils/messages.js';
 import { ALL, canMentionAll } from '../../utils/mentions.js';
-import { MentionNames } from './RichText.jsx';
+import { resolveMention } from '../../utils/mentionTarget.js';
+import { MentionClick, MentionNames } from './RichText.jsx';
+import { MentionProfilePanel } from './MentionProfilePanel.jsx';
 import { LocationDialog } from '../location/LocationDialog.jsx';
 import { MediaViewer } from '../media/MediaViewer.jsx';
 import { SendMediaDialog } from '../media/SendMediaDialog.jsx';
@@ -102,7 +104,8 @@ function OpenConversation({ conversation }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState('');
-  const [panel, setPanel] = useState(null); // 'profile' | 'search' | null
+  const [panel, setPanel] = useState(null); // 'profile' | 'search' | 'mention' | null
+  const [mentionTarget, setMentionTarget] = useState(null); // what a clicked @mention points at (panel 'mention')
   const [composerMode, setComposerMode] = useState(null); // { type: 'reply' | 'edit', message }
   const [menu, setMenu] = useState(null); // { message, position }
   const [dialog, setDialog] = useState(null); // { type: 'delete' | 'forward', message }
@@ -127,6 +130,22 @@ function OpenConversation({ conversation }) {
   const mentionMembers = useMemo(() => (group && groupMembers ? groupMembers.filter((m) => m.id !== me) : null), [group, groupMembers, me]);
   const mentionAllAllowed = group && canMentionAll(groupMembers?.length ?? conversation.group?.memberCount ?? 0, groupInfo?.myRole ?? conversation.group?.myRole);
   const mentionNames = useMemo(() => (group && groupMembers ? [...groupMembers.map((m) => m.name), ALL] : []), [group, groupMembers]);
+  // A click on "@Name" in a message: the other person in a one-to-one chat → their usual profile;
+  // a group member → their details; me → my photo; "@all" → the group's members; nobody → a short note.
+  const openMention = useCallback(
+    (name, mentionIds) => {
+      const people = group ? (groupMembers ?? []) : [user && { ...user, id: me }, peer].filter(Boolean);
+      const target = resolveMention(name, people, mentionIds);
+      if (target.all || (!group && target.person && target.person.id === peer?.id)) {
+        if (target.all && !group) return; // "@all" means nothing in a one-to-one chat
+        setPanel('profile');
+        return;
+      }
+      setMentionTarget(target);
+      setPanel('mention');
+    },
+    [group, groupMembers, user, me, peer],
+  );
   // 'typing' | 'recording' | undefined
   const peerActivity = group ? (typers ? Object.values(typers)[0] : undefined) : typers?.[peer.id];
   const isPeerTyping = Boolean(peerActivity);
@@ -391,6 +410,7 @@ function OpenConversation({ conversation }) {
       )}
       */}
       <MentionNames.Provider value={mentionNames}>
+        <MentionClick.Provider value={openMention}>
         <MessageList
           conversationId={id}
           peerName={title}
@@ -403,6 +423,7 @@ function OpenConversation({ conversation }) {
           onOpenMedia={openMedia}
           wallpaper={wallpaper}
         />
+        </MentionClick.Provider>
       </MentionNames.Provider>
       {group && !allowedToSend ? (
         <div className="safe-bottom flex items-center justify-center gap-2 border-t border-line bg-surface px-gutter pt-3 text-sm text-ink-muted">
@@ -440,6 +461,7 @@ function OpenConversation({ conversation }) {
           <PeerProfilePanel peer={peer} conversationId={id} onClose={closePanel} />
         ))}
       {panel === 'search' && <ChatSearchPanel conversationId={id} onClose={closePanel} onSelect={selectResult} />}
+      {panel === 'mention' && mentionTarget && <MentionProfilePanel target={mentionTarget} me={me} onClose={closePanel} />}
       {/* Catch me up (AI) is turned off for now.
       {panel === 'catchup' && (
         <CatchUpPanel conversation={conversation} thread={thread} initialUnread={initialUnread} me={me} myName={user?.name} onClose={closePanel} onJump={selectResult} />

@@ -91,7 +91,7 @@ export const MessageBubble = memo(function MessageBubble({
       data-message-id={message.id ?? undefined}
       className={cn('flex animate-fade-in', mine ? 'justify-end' : 'justify-start', groupedWithPrev ? 'mt-0.5' : 'mt-3', reactions.length > 0 && 'mb-3')}
     >
-      <div className={cn('flex max-w-[85%] flex-col sm:max-w-[70%]', mine ? 'items-end' : 'items-start')}>
+      <div className={cn('flex min-w-0 max-w-[85%] flex-col sm:max-w-[70%]', mine ? 'items-end' : 'items-start')}>
         <div
           onContextMenu={(event) => {
             if (!menuEnabled) return;
@@ -201,7 +201,9 @@ export const MessageBubble = memo(function MessageBubble({
                 <RichText
                   text={message.body}
                   mine={mine}
-                  className={cn('pr-4 text-message break-words whitespace-pre-wrap', message.attachments?.length > 0 && 'mt-1.5')}
+                  mentionIds={message.mentions}
+                  // wrap-anywhere: a long token or key without spaces breaks inside the bubble instead of widening it.
+                  className={cn('pr-4 text-message wrap-anywhere whitespace-pre-wrap', message.attachments?.length > 0 && 'mt-1.5')}
                 />
               )}
             </>

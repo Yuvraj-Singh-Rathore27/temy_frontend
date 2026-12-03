@@ -62,7 +62,11 @@ test('inline code, bold, italic, strike', () => {
 });
 
 test('marks inside words stay as typed', () => {
-  for (const s of ['2*3*4', 'my_var_name', 'a~b~c', '* not bold *', 'price*']) assert.deepEqual(kinds(s), ['text'], s);
+  for (const s of ['2*3*4', 'my_var_name', 'a~b~c', 'x * not bold *', 'price*']) assert.deepEqual(kinds(s), ['text'], s);
+  // "* " at the start of a line is a bullet (never bold).
+  const [list] = parseMessage('* not bold *');
+  assert.equal(list.t, 'list');
+  assert.deepEqual(list.items[0], [{ t: 'text', v: 'not bold *' }]);
 });
 
 test('mentions still work, also inside bold', () => {

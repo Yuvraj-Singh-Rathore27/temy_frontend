@@ -96,7 +96,8 @@ export const Sidebar = memo(function Sidebar({ className }) {
             placeholder={SEARCH_LABELS[tab]}
             aria-label={SEARCH_LABELS[tab]}
             maxLength={100}
-            className={cn(inputClass, 'h-10 border-transparent bg-surface-sunken pr-9 pl-9 focus:bg-surface')}
+            // Hide the browser's own clear (×): the button below is the only one.
+            className={cn(inputClass, 'h-10 border-transparent bg-surface-sunken pr-9 pl-9 focus:bg-surface [&::-webkit-search-cancel-button]:appearance-none')}
           />
           {query && (
             <button

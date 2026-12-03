@@ -10,9 +10,21 @@ export const pushSupported = () => notificationsSupported() && 'PushManager' in 
 export const notificationPermission = () => (notificationsSupported() ? Notification.permission : 'unsupported');
 
 let registrationPromise = null;
+/**
+ * The service worker registration, once its worker is active: a fresh registration cannot
+ * show notifications yet ("No active registration"), so the first one would be lost.
+ * If it is not active within 3 s, the registration is returned as before.
+ */
 export function getRegistration() {
   if (!notificationsSupported()) return Promise.resolve(null);
-  registrationPromise ??= navigator.serviceWorker.register('/sw.js').catch(() => null);
+  registrationPromise ??= navigator.serviceWorker
+    .register('/sw.js')
+    .then((registration) =>
+      registration.active
+        ? registration
+        : Promise.race([navigator.serviceWorker.ready, new Promise((resolve) => setTimeout(() => resolve(registration), 3000))]),
+    )
+    .catch(() => null);
   return registrationPromise;
 }
 

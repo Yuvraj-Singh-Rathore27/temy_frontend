@@ -257,7 +257,8 @@ export function MessageList({ conversationId, peerName, isGroupChat = false, isP
         onScroll={onScroll}
         // The position is kept by the effect above; the browser's own scroll anchoring (Chrome, Firefox) would move it twice.
         // `relative`: message offsets are measured from here.
-        className="scrollbar-thin relative flex-1 overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-gutter-lg"
+        // overflow-x-hidden: nothing in a message (a long token, a URL) may ever make the whole list scroll sideways.
+        className="scrollbar-thin relative flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 [overflow-anchor:none] sm:px-gutter-lg"
         role="log"
         aria-live="polite"
         aria-label={`Messages with ${peerName}`}

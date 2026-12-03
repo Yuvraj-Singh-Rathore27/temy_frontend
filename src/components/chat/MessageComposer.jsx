@@ -10,12 +10,20 @@ import { canRecordVoice, VoiceRecorder } from '../media/VoiceRecorder.jsx';
 import { IconButton } from '../ui/Button.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { ExpressionPicker } from './ExpressionPicker.jsx';
+import { FormatToolbar } from './FormatToolbar.jsx';
 import { MentionPicker } from './MentionPicker.jsx';
 import { SmartReplies } from './SmartReplies.jsx';
 import { messagePreview } from '../../utils/media.js';
 import { ALL, filterMembers, findMentions, insertMention, mentionQuery } from '../../utils/mentions.js';
+import { continueList, formatEdit } from '../../utils/formatText.js';
+import { hasMarks } from '../../utils/composerMarks.js';
+import { ComposerHighlight } from './ComposerHighlight.jsx';
 
 const MAX_HEIGHT_PX = 160;
+// Show *bold*, _italic_ … styled while typing. false = the plain textarea exactly as before.
+const LIVE_FORMAT_PREVIEW = true;
+/** A touch-only device (phone, tablet): no mouse to hover with, a finger to point. Asked each time, as it can change. */
+const enterIsNewLine = () => typeof window !== 'undefined' && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true;
 const drafts = new Map(); // conversationId -> unsent text (kept while switching chats)
 
 /**
@@ -69,23 +77,72 @@ export const MessageComposer = memo(function MessageComposer({
     if (!next || next.start !== dismissedAt) setDismissedAt(null);
   };
 
+  // Where to put the caret once React has written new text into the box. Set right after that
+  // commit (not a frame later), so letters typed straight away land after it, not in the middle.
+  const pendingSelection = useRef(null);
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    const sel = pendingSelection.current;
+    if (!el || !sel) return;
+    pendingSelection.current = null;
+    el.focus();
+    el.setSelectionRange(sel[0], sel[1]);
+  }, [text]);
+
   const pickMention = (option) => {
     const el = textareaRef.current;
     const caret = el?.selectionStart ?? text.length;
     const result = insertMention(text, mention.start, caret, option.id === ALL ? ALL : option.name);
+    pendingSelection.current = [result.caret, result.caret];
     setText(result.text);
     setMention(null);
     typing.onInput(result.text);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(result.caret, result.caret);
-    });
+  };
+
+  // ---- formatting bar: shown while text is selected ----
+  const [selection, setSelection] = useState(null); // { start, end } | null
+  const trackSelection = (el) => setSelection(el.selectionStart !== el.selectionEnd ? { start: el.selectionStart, end: el.selectionEnd } : null);
+
+  /**
+   * Replace text[from..to] with `insert` the way typing does (so Ctrl+Z still undoes it),
+   * then select [selStart..selEnd]. Falls back to setting the text where the browser can't.
+   */
+  const applyEdit = (edit) => {
+    const el = textareaRef.current;
+    if (!el || !edit) return;
+    el.focus();
+    el.setSelectionRange(edit.from, edit.to);
+    let typed = false;
+    try {
+      typed = edit.insert ? document.execCommand('insertText', false, edit.insert) : edit.from === edit.to || document.execCommand('delete');
+    } catch {
+      typed = false;
+    }
+    if (typed) {
+      // The box already holds the new text: select the result right away.
+      el.setSelectionRange(edit.selStart, edit.selEnd);
+      trackSelection(el);
+      return;
+    }
+    const next = el.value.slice(0, edit.from) + edit.insert + el.value.slice(edit.to);
+    pendingSelection.current = [edit.selStart, edit.selEnd];
+    setText(next);
+    if (!editing) typing.onInput(next);
+    setSelection(edit.selStart !== edit.selEnd ? { start: edit.selStart, end: edit.selEnd } : null);
+  };
+
+  const format = (action) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const { start, end } = selection ?? { start: el.selectionStart, end: el.selectionEnd };
+    applyEdit(formatEdit(el.value, start, end, action));
   };
 
   const closePicker = useCallback(() => setPickerOpen(false), []);
   useClickOutside(pickerRef, closePicker, pickerOpen);
 
   const trimmed = text.trim();
+  const livePreview = LIVE_FORMAT_PREVIEW && hasMarks(text);
   const tooLong = text.length > MAX_MESSAGE_LENGTH;
   const canSend = trimmed.length > 0 && !tooLong && !saving;
 
@@ -141,6 +198,7 @@ export const MessageComposer = memo(function MessageComposer({
     sendMessage(conversationId, trimmed, mode?.type === 'reply' ? mode.message : null, found && { mentions: found.ids, mentionAll: found.all });
     setText('');
     setMention(null);
+    setSelection(null);
     if (mode) onCancelMode();
     textareaRef.current?.focus();
   };
@@ -268,13 +326,35 @@ export const MessageComposer = memo(function MessageComposer({
         return;
       }
     }
+    // Ctrl/Cmd+B and Ctrl/Cmd+I on selected text.
+    const el = event.currentTarget;
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && el.selectionStart !== el.selectionEnd) {
+      const action = { b: 'bold', i: 'italic' }[event.key.toLowerCase()];
+      if (action) {
+        event.preventDefault();
+        format(action);
+        return;
+      }
+    }
+    // Phones and tablets: the keyboard's Enter (↵) is a new line, like Shift+Enter on a computer;
+    // the message goes with the Send button (there is no Shift key on a touch keyboard).
+    const newLine = event.key === 'Enter' && (event.shiftKey || enterIsNewLine());
+    // Shift+Enter in a list or quote carries it on ("2. ", "- ", "> "); on an empty item it ends the list.
+    if (newLine && !event.nativeEvent.isComposing && el.selectionStart === el.selectionEnd) {
+      const edit = continueList(el.value, el.selectionStart);
+      if (edit) {
+        event.preventDefault();
+        applyEdit(edit);
+        return;
+      }
+    }
     if (event.key === 'Escape' && mode) {
       event.preventDefault();
       cancelMode();
       return;
     }
-    // Enter sends, Shift+Enter adds a newline (not while composing IME input).
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // Enter sends, Shift+Enter adds a newline (not while composing IME input). On touch devices Enter is a newline.
+    if (event.key === 'Enter' && !newLine && !event.nativeEvent.isComposing) {
       event.preventDefault();
       send();
     }
@@ -314,6 +394,7 @@ export const MessageComposer = memo(function MessageComposer({
             send();
           }}
         >
+          {selection && !mentionOpen && !recording && <FormatToolbar onFormat={format} />}
           {/* The @ list spans the whole input row, so names have room on phones too. */}
           {mentionOpen && !recording && (
             <MentionPicker
@@ -368,13 +449,17 @@ export const MessageComposer = memo(function MessageComposer({
                     if (!editing) typing.onInput(event.target.value);
                     updateMention(event.target.value, event.target.selectionStart);
                   }}
-                  onSelect={(event) => updateMention(event.currentTarget.value, event.currentTarget.selectionStart)}
+                  onSelect={(event) => {
+                    updateMention(event.currentTarget.value, event.currentTarget.selectionStart);
+                    trackSelection(event.currentTarget);
+                  }}
                   onKeyDown={onKeyDown}
                   onPaste={onPaste}
                   onBlur={(event) => {
                     typing.stop();
-                    // Clicking a row keeps focus here (mousedown is prevented), so this is a real blur.
+                    // Clicking a row or a format button keeps focus here (mousedown is prevented), so this is a real blur.
                     if (!event.relatedTarget?.closest?.('#mention-list')) setMention(null);
+                    if (!event.relatedTarget?.closest?.('[role="toolbar"]')) setSelection(null);
                   }}
                   role={mentionMembers ? 'combobox' : undefined}
                   aria-autocomplete={mentionMembers ? 'list' : undefined}
@@ -382,13 +467,19 @@ export const MessageComposer = memo(function MessageComposer({
                   aria-controls={mentionOpen ? 'mention-list' : undefined}
                   aria-activedescendant={mentionOpen ? `mention-option-${Math.min(activeOption, mentionOptions.length - 1)}` : undefined}
                   placeholder={editing ? 'Edit your message' : 'Type a message'}
+                  // The touch keyboard's Enter key shows ↵ (new line) on phones, "send" elsewhere.
+                  enterKeyHint={enterIsNewLine() ? 'enter' : 'send'}
+                  // While the preview paints the text, the spell-check underline would sit under the marks.
+                  spellCheck={livePreview ? false : undefined}
                   className={cn(
                     'scrollbar-thin block w-full resize-none rounded-pill border border-line bg-surface-muted px-4 py-2.5 text-message text-ink',
                     'outline-none placeholder:text-ink-faint focus:border-brand-300 focus:bg-surface focus:shadow-focus',
                     tooLong && 'border-danger focus:border-danger',
+                    livePreview && 'composer-live',
                   )}
                   aria-invalid={tooLong || undefined}
                 />
+                {livePreview && <ComposerHighlight text={text} textareaRef={textareaRef} />}
                 {text.length > MAX_MESSAGE_LENGTH - 200 && (
                   <span className={cn('absolute -top-5 right-2 text-2xs', tooLong ? 'text-danger' : 'text-ink-faint')}>
                     {text.length}/{MAX_MESSAGE_LENGTH}

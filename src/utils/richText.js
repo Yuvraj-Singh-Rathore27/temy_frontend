@@ -1,5 +1,6 @@
 // Chat text formatting:
 //   ```code block```   `inline code`   *bold*   _italic_   ~strike~   links   @mentions
+//   lines starting "1. " (numbered list), "- " (bullets) and "> " (quote)
 // A message that starts with a curl command is shown as a code block even without ```.
 //
 // These functions only build a small tree of plain strings. The renderer (RichText.jsx)
@@ -53,7 +54,45 @@ export function parseMessage(body, names = []) {
     if (blocks[i - 1]?.t === 'code') b.raw = b.raw.replace(/^\n/, '');
     if (blocks[i + 1]?.t === 'code') b.raw = b.raw.replace(/\n$/, '');
   }
-  return blocks.filter((b) => b.t === 'code' || b.raw).map((b) => (b.t === 'code' ? b : { t: 'text', c: parseInline(b.raw, names) }));
+  return blocks.filter((b) => b.t === 'code' || b.raw).flatMap((b) => (b.t === 'code' ? [b] : lineBlocks(b.raw, names)));
+}
+
+const ORDERED = /^\s{0,3}(\d{1,3})\.\s+(.*)$/;
+const BULLET = /^\s{0,3}[-*•]\s+(.*)$/;
+const QUOTE = /^>\s?(.*)$/;
+const ANY_LINE_MARK = /(^|\n)(\s{0,3}(\d{1,3}\.|[-*•])\s|>)/;
+
+/**
+ * Plain text → text, list and quote blocks: lines starting "1. " make a numbered list,
+ * "- " / "* " / "• " a bulleted one, and "> " a quote. Everything else stays as typed.
+ */
+function lineBlocks(raw, names) {
+  if (!ANY_LINE_MARK.test(raw)) return [{ t: 'text', c: parseInline(raw, names) }];
+  const out = [];
+  let plain = [];
+  const flush = () => {
+    if (plain.length) out.push({ t: 'text', c: parseInline(plain.join('\n'), names) });
+    plain = [];
+  };
+  const addItem = (ordered, start, content) => {
+    flush();
+    const last = out.at(-1);
+    if (last?.t === 'list' && last.ordered === ordered) last.items.push(parseInline(content, names));
+    else out.push({ t: 'list', ordered, start, items: [parseInline(content, names)] });
+  };
+  for (const line of raw.split('\n')) {
+    let m;
+    if ((m = ORDERED.exec(line))) addItem(true, Number(m[1]), m[2]);
+    else if ((m = BULLET.exec(line))) addItem(false, 1, m[1]);
+    else if ((m = QUOTE.exec(line))) {
+      flush();
+      const last = out.at(-1);
+      if (last?.t === 'quote') last.lines.push(parseInline(m[1], names));
+      else out.push({ t: 'quote', lines: [parseInline(m[1], names)] });
+    } else plain.push(line);
+  }
+  flush();
+  return out;
 }
 
 function pushText(blocks, raw) {
@@ -159,9 +198,14 @@ export function safeHref(url) {
 
 /** Text without the formatting marks, for one-line previews and notifications. */
 export function plainText(body) {
-  if (!body || !QUICK.test(body)) return body ?? '';
+  if (!body || (!QUICK.test(body) && !ANY_LINE_MARK.test(body))) return body ?? '';
   const flat = (nodes) => nodes.map((n) => (n.c ? flat(n.c) : n.v)).join('');
   return parseMessage(body)
-    .map((b) => (b.t === 'code' ? b.v : flat(b.c)))
+    .map((b) => {
+      if (b.t === 'code') return b.v;
+      if (b.t === 'list') return b.items.map((item, i) => `${b.ordered ? `${b.start + i}.` : '•'} ${flat(item)}`).join(' ');
+      if (b.t === 'quote') return b.lines.map(flat).join(' ');
+      return flat(b.c);
+    })
     .join(' ');
 }
