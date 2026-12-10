@@ -112,12 +112,15 @@ export function eventText(message, me) {
   }
 }
 
-/** Names of the people typing in a chat ("Ann is typing…", "Ann and Ben are typing…"). */
-export function typingText(typers, members) {
+/**
+ * Names of the people typing in a chat ("Ann is typing…", "Ann and Ben are typing…").
+ * Names come from the group's members, else from the typing event (knownNames: userId -> name).
+ */
+export function typingText(typers, members, knownNames) {
   const ids = Object.keys(typers ?? {}).map(Number);
   if (ids.length === 0) return null;
   const recording = ids.some((id) => typers[id] === 'recording');
-  const names = ids.map((id) => members?.find((m) => m.id === id)?.name?.split(' ')[0] ?? 'Someone');
+  const names = ids.map((id) => (members?.find((m) => m.id === id)?.name ?? knownNames?.[id])?.split(' ')[0] || 'Someone');
   const who = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.length} people`;
   return `${who} ${names.length === 1 ? 'is' : 'are'} ${recording ? 'recording audio' : 'typing'}…`;
 }

@@ -12,7 +12,8 @@ export const initialChatState = {
   contactsStatus: 'idle',
   contactsError: null,
   threads: {}, // conversationId -> { items, hasMore, status, error, loadingOlder }
-  typing: {}, // conversationId -> { userId: true }
+  typing: {}, // conversationId -> { userId: 'typing' | 'recording' }
+  typingNames: {}, // userId -> name sent with the typing event (for "Asha is typing…" without the member list)
   pins: {}, // conversationId -> [{ messageId, senderId, body, pinnedAt, … }]
   myLiveShares: {}, // messageId -> { conversationId, liveUntil, tracking } for my running live locations
   settings: null, // { notificationsEnabled, messagePreview, soundEnabled, push: { available, publicKey } }
@@ -380,14 +381,17 @@ export function chatReducer(state, action) {
     // ---- Typing & presence ----
     case 'typing': {
       // Stored value is the activity: 'typing' or 'recording' (a voice message).
-      const { conversationId, userId, isTyping, activity = 'typing' } = action;
+      const { conversationId, userId, isTyping, activity = 'typing', name } = action;
+      // Remember the typer's name (newer servers send it) for the chat list and the header.
+      const names = state.typingNames ?? {};
+      const withName = isTyping && name && names[userId] !== name ? { ...state, typingNames: { ...names, [userId]: name } } : state;
       const current = state.typing[conversationId] ?? {};
       const next = isTyping ? activity : undefined;
-      if (current[userId] === next) return state;
+      if (current[userId] === next) return withName;
       const updated = { ...current };
       if (isTyping) updated[userId] = activity;
       else delete updated[userId];
-      return { ...state, typing: { ...state.typing, [conversationId]: updated } };
+      return { ...withName, typing: { ...state.typing, [conversationId]: updated } };
     }
     case 'typing/clearAll':
       return { ...state, typing: {} };

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { BellOff, MessagesSquare } from 'lucide-react';
+import { BellOff, MessagesSquare, Sticker as StickerIcon } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useChatActions, useChatState } from '../../chat/ChatContext.jsx';
 import { formatListTime } from '../../utils/format.js';
@@ -10,12 +10,12 @@ import { EmptyState, ErrorState, ListSkeleton } from '../ui/States.jsx';
 import { MessageStatus } from './MessageStatus.jsx';
 import { UnreadBadge } from '../ui/Badge.jsx';
 import { ActivityLabel } from './TypingIndicator.jsx';
-import { messagePreview } from '../../utils/media.js';
-import { chatAvatar, chatTitle, eventText, isGroup } from '../../utils/conversation.js';
+import { isStickerMessage, messagePreview } from '../../utils/media.js';
+import { chatAvatar, chatTitle, eventText, isGroup, typingText } from '../../utils/conversation.js';
 import { PersonName } from '../ui/PersonName.jsx';
 
 export function ConversationList({ conversations, filter, onFindPeople }) {
-  const { conversationsStatus, conversationsError, typing } = useChatState();
+  const { conversationsStatus, conversationsError, typing, typingNames, groups } = useChatState();
   const { loadConversations } = useChatActions();
 
   if (conversationsStatus === 'loading' || conversationsStatus === 'idle') return <ListSkeleton />;
@@ -43,7 +43,12 @@ export function ConversationList({ conversations, filter, onFindPeople }) {
     <ul className="space-y-0.5 p-2">
       {conversations.map((conversation) => (
         <li key={conversation.id}>
-          <ConversationItem conversation={conversation} activity={currentActivity(typing[conversation.id])} searching={Boolean(filter)} />
+          <ConversationItem
+            conversation={conversation}
+            activity={currentActivity(typing[conversation.id])}
+            activityText={isGroup(conversation) ? typingText(typing[conversation.id], groups[conversation.id]?.members, typingNames) : null}
+            searching={Boolean(filter)}
+          />
         </li>
       ))}
     </ul>
@@ -54,7 +59,7 @@ export function ConversationList({ conversations, filter, onFindPeople }) {
 const currentActivity = (typers) => (typers ? Object.values(typers)[0] : undefined);
 
 /** Memoized: re-renders only when this conversation object or its typing activity changes. */
-const ConversationItem = memo(function ConversationItem({ conversation, activity, searching }) {
+const ConversationItem = memo(function ConversationItem({ conversation, activity, activityText, searching }) {
   const { me } = useChatActions();
   const { lastMessage, unreadCount } = conversation;
   const group = isGroup(conversation);
@@ -88,10 +93,11 @@ const ConversationItem = memo(function ConversationItem({ conversation, activity
             {searching && !group && conversation.peer?.email ? (
               <span className="truncate">{conversation.peer.email}</span>
             ) : activity ? (
-              <ActivityLabel activity={activity} />
+              <ActivityLabel activity={activity} label={activityText} />
             ) : lastMessage ? (
               <>
                 {mine && !lastMessage.event && <MessageStatus status={lastMessage.status} tone="muted" />}
+                {!lastMessage.event && isStickerMessage(lastMessage) && <StickerIcon className="size-4 shrink-0" aria-hidden />}
                 <span className="truncate">
                   {lastMessage.event
                     ? eventText(lastMessage, me)

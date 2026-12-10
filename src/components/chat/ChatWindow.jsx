@@ -81,7 +81,7 @@ export function ChatWindow({ conversationId }) {
 }
 
 function OpenConversation({ conversation }) {
-  const { typing, connection, pins, settings, wallpapers, groups } = useChatState();
+  const { typing, typingNames, connection, pins, settings, wallpapers, groups } = useChatState();
   const {
     me,
     setActiveConversation,
@@ -360,7 +360,7 @@ function OpenConversation({ conversation }) {
         <GroupHeader
           conversation={conversation}
           members={groupInfo?.members}
-          activityText={typingText(typers, groupInfo?.members)}
+          activityText={typingText(typers, groupInfo?.members, typingNames)}
           onOpenInfo={openProfile}
           onOpenSearch={openSearch}
           onCatchUp={openCatchUp}

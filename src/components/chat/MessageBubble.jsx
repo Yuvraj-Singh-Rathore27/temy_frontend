@@ -161,7 +161,7 @@ export const MessageBubble = memo(function MessageBubble({
                 {message.replyTo.deleted
                   ? 'This message was deleted'
                   : message.replyTo.sticker
-                    ? '🩷 Sticker'
+                    ? 'Sticker'
                     : plainText(message.replyTo.body) ||
                       (message.replyTo.locationKind
                         ? locationLabel(message.replyTo.locationKind === 'live')

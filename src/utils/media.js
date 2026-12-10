@@ -48,7 +48,7 @@ export function attachmentLabel({ kind, count = 1, durationMs, name } = {}) {
       if (count === 1 && /\.gif$/i.test(name ?? '')) return '🎞️ GIF';
       return count > 1 ? `📷 ${count} photos` : '📷 Photo';
     case 'sticker':
-      return '🩷 Sticker';
+      return 'Sticker';
     case 'video':
       return count > 1 ? `🎥 ${count} videos` : '🎥 Video';
     case 'voice':
@@ -71,12 +71,15 @@ export function summarizeAttachments(message) {
   return { kind: first.kind, count: list.length, durationMs: first.durationMs, name: first.name };
 }
 
+/** A sticker message (built-in or one made from a photo): lists show a sticker icon before "Sticker". */
+export const isStickerMessage = (message) => Boolean(message?.sticker) || summarizeAttachments(message)?.kind === 'sticker';
+
 export const locationLabel = (live) => (live ? '📍 Live location' : '📍 Location');
 
 /** One-line preview text of a message (chat list, pinned bar, quotes). */
 export function messagePreview(message) {
   if (message?.location) return locationLabel(message.location.live);
-  if (message?.sticker) return '🩷 Sticker';
+  if (message?.sticker) return 'Sticker';
   if (message?.undecryptable) return '🔒 Encrypted message';
   const summary = summarizeAttachments(message);
   const label = summary ? attachmentLabel(summary) : '';

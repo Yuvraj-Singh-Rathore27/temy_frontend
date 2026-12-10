@@ -12,11 +12,19 @@ export function TypingDots({ className }) {
   );
 }
 
-/** "typing…" or "recording audio…" (activity: 'typing' | 'recording'). */
-export function ActivityLabel({ activity }) {
+/**
+ * "typing…" or "recording audio…" (activity: 'typing' | 'recording').
+ * label (optional, groups): who it is, e.g. "Asha is typing…", shown instead of the plain word.
+ */
+export function ActivityLabel({ activity, label }) {
   return (
-    <span className="flex items-center gap-1.5 text-brand-600">
-      {activity === 'recording' ? (
+    <span className="flex min-w-0 items-center gap-1.5 text-brand-600">
+      {label ? (
+        <>
+          {activity === 'recording' && <Mic className="size-3.5 shrink-0 animate-pulse" aria-hidden />}
+          <span className="truncate">{label}</span>
+        </>
+      ) : activity === 'recording' ? (
         <>
           <Mic className="size-3.5 animate-pulse" aria-hidden /> recording audio…
         </>

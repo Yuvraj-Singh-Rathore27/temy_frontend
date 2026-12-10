@@ -127,6 +127,38 @@ const Heart = ({ x, y, s = 1, color = '#ff4d6d' }) => (
   <path transform={`translate(${x} ${y}) scale(${s})`} d="M0 8 C-9 1 -7 -6 -2.5 -6 C-1 -6 0 -4.5 0 -3.5 C0 -4.5 1 -6 2.5 -6 C7 -6 9 1 0 8Z" fill={color} />
 );
 
+/** 👍 for the "OK" sticker: blue cuff, fist, thumb and four curled fingers. */
+const THUMB_PARTS = [
+  { el: 'rect', x: -6, y: 24, width: 10, height: 20, rx: 3, cuff: true },
+  { el: 'rect', x: 2, y: 20, width: 18, height: 26, rx: 6 },
+  { el: 'path', d: 'M5 22 C3 13 6 4 11 1 C15 -1 18 2 17 7 L15 21 Z' },
+  { el: 'rect', x: 12, y: 20, width: 16, height: 7, rx: 3.5 },
+  { el: 'rect', x: 12, y: 27, width: 16, height: 7, rx: 3.5 },
+  { el: 'rect', x: 12, y: 34, width: 15, height: 6.5, rx: 3.25 },
+  { el: 'rect', x: 12, y: 40.5, width: 13, height: 6, rx: 3 },
+];
+
+function ThumbsUp() {
+  // Drawn twice: a thick white pass (the die-cut outline), then the coloured pass.
+  const pass = (outline) =>
+    THUMB_PARTS.map(({ el: El, cuff, ...shape }, i) => (
+      <El
+        key={`${outline}-${i}`}
+        {...shape}
+        fill={cuff ? '#3b82f6' : BODY}
+        stroke={outline ? '#fff' : cuff ? '#1d4ed8' : BODY_EDGE}
+        strokeWidth={outline ? 7 : 2.2}
+        strokeLinejoin="round"
+      />
+    ));
+  return (
+    <g transform="translate(88 50) scale(0.8)">
+      {pass(true)}
+      {pass(false)}
+    </g>
+  );
+}
+
 /** Each sticker: eyes, mouth and extras drawn on the shared blob. */
 const DESIGNS = {
   hi: {
@@ -285,10 +317,9 @@ const DESIGNS = {
     mouth: 'smile',
     extra: (
       <>
-        <g transform="translate(92 56)">
-          <rect x="-8" y="0" width="18" height="20" rx="6" fill={BODY} stroke={BODY_EDGE} strokeWidth="2.5" />
-          <rect x="-4" y="-16" width="8" height="20" rx="4" fill={BODY} stroke={BODY_EDGE} strokeWidth="2.5" />
-        </g>
+        {blush}
+        <ThumbsUp />
+
         <Banner text="OK!" color="#22c55e" />
       </>
     ),

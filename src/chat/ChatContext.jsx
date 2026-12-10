@@ -1200,11 +1200,11 @@ export function ChatProvider({ children }) {
       if (!location.active) stopTracking(messageId);
     });
 
-    socket.on('typing', ({ conversationId, userId, isTyping, activity }) => {
+    socket.on('typing', ({ conversationId, userId, isTyping, activity, name }) => {
       if (userId === me) return;
       const key = `${conversationId}:${userId}`;
       clearTypingTimer(key);
-      dispatch({ type: 'typing', conversationId, userId, isTyping, activity });
+      dispatch({ type: 'typing', conversationId, userId, isTyping, activity, name });
       if (isTyping) {
         typingTimers.current.set(
           key,
