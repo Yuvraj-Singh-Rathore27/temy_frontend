@@ -180,7 +180,7 @@ export function MessageList({ conversationId, peerName, isGroupChat = false, isP
   }, [isPeerTyping, scrollToBottom]);
 
   /**
-   * One floating date for the day at the top of the view (like WhatsApp), instead of
+   * One floating date for the day at the top of the view, instead of
    * sticky separators that pile up. Hidden while that day's own separator is on screen
    * at the top, and a moment after scrolling stops.
    */

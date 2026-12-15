@@ -5,7 +5,7 @@ import { messagePreview } from '../../utils/media.js';
 
 /**
  * Pinned messages under the chat header. Clicking jumps to the shown pin and
- * advances to the next one (like WhatsApp); the x unpins it.
+ * advances to the next one; the x unpins it.
  */
 export const PinnedBar = memo(function PinnedBar({ pins, me, peerName, onJump, onUnpin }) {
   const [index, setIndex] = useState(0);

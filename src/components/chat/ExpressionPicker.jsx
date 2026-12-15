@@ -23,7 +23,7 @@ const TABS = [
 let lastTab = 'emoji'; // reopen where the user left off
 
 /**
- * Emoji, GIFs and stickers in one panel (like WhatsApp). In edit mode only
+ * Emoji, GIFs and stickers in one panel. In edit mode only
  * emoji make sense, so `mediaAllowed=false` hides the other tabs.
  *
  * onEmoji(emoji) · onGif(gif) a GIPHY result · onRecentGif(attachment)

@@ -4,7 +4,7 @@ import { cn } from '../../utils/misc.js';
 import { IconButton } from '../ui/Button.jsx';
 
 /**
- * Full-height side panel that covers its positioned parent (WhatsApp-style
+ * Full-height side panel that covers its positioned parent (slide-in
  * drawers for "Profile" and "Contact info"). Closes on Escape.
  */
 export function Panel({ title, onClose, closeIcon = 'back', className, children }) {

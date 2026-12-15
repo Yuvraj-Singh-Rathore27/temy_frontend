@@ -258,7 +258,7 @@ export const MessageComposer = memo(function MessageComposer({
     });
   };
 
-  // ---- GIFs and stickers: sent straight away, like WhatsApp ----
+  // ---- GIFs and stickers: sent straight away ----
   const replyTarget = mode?.type === 'reply' ? mode.message : null;
   const afterQuickSend = () => {
     setPickerOpen(false);

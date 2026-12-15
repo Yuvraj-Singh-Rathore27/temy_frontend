@@ -79,7 +79,7 @@ function CallScreen() {
   const showLocalVideo = sharing || (video && localStream && call.phase !== 'ended');
   const ended = call.phase === 'ended';
   const firstName = call.peer.name.split(' ')[0];
-  // Tap the video: fill the screen (cropped, like WhatsApp) or show the whole picture.
+  // Tap the video: fill the screen (cropped) or show the whole picture.
   const [fit, setFit] = useState(false);
   const whole = remoteScreen || fit;
 
